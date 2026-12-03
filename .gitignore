@@ -1,0 +1,8 @@
+.env
+.env.*
+node_modules/
+supabase/.temp/
+__pycache__/
+*.bundle
+
+!.env.example

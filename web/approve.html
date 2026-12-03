@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Approve send plan</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --fg: #1d1d1b; --muted: #6b6b66; --line: #e4e3df;
+    --accent: #1f6f43; --accent-fg: #ffffff; --warn-bg: #fff4e0; --warn-fg: #7a4b00;
+    --removed-bg: #f1f0ec; --ok-bg: #e7f4ec; --ok-fg: #1f6f43; --bad-bg: #fdecec; --bad-fg: #9b1c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --card: #1e1e1c; --fg: #ececea; --muted: #9a9a94; --line: #33332f;
+      --accent: #3fa36b; --accent-fg: #0b0b0a; --warn-bg: #3a2c12; --warn-fg: #f3c77a;
+      --removed-bg: #191917; --ok-bg: #16301f; --ok-fg: #7fd3a1; --bad-bg: #3a1717; --bad-fg: #f2a3a3;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 16px 120px; }
+  h1 { font-size: 1.35rem; margin: 8px 0 4px; }
+  h2 { font-size: 1.05rem; margin: 28px 0 10px; }
+  .muted { color: var(--muted); }
+  .banner { border-radius: 10px; padding: 12px 14px; margin: 14px 0; }
+  .banner.warn { background: var(--warn-bg); color: var(--warn-fg); }
+  .banner.ok { background: var(--ok-bg); color: var(--ok-fg); }
+  .banner.bad { background: var(--bad-bg); color: var(--bad-fg); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0; }
+  .card.removed { background: var(--removed-bg); opacity: .75; }
+  .card.removed .subject, .card.removed .who { text-decoration: line-through; }
+  .when { font-size: .85rem; color: var(--muted); }
+  .who { font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+  .subject { margin-top: 2px; overflow-wrap: anywhere; }
+  .tag { display: inline-block; font-size: .75rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-right: 6px; color: var(--muted); }
+  details summary { cursor: pointer; color: var(--muted); font-size: .9rem; margin-top: 8px; }
+  pre.body { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .92rem; margin: 8px 0 0;
+             padding: 10px; border-radius: 8px; background: var(--bg); }
+  .row { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+  button { font: inherit; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--fg);
+           padding: 8px 12px; min-height: 44px; cursor: pointer; }
+  button.remove { flex: none; font-size: .9rem; }
+  .hint { font-size: .8rem; color: var(--muted); margin-top: 4px; }
+  .footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+            padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .footer .inner { max-width: 760px; margin: 0 auto; display: flex; gap: 12px; align-items: center; }
+  .footer .count { flex: 1; font-size: .9rem; color: var(--muted); }
+  button.approve { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; padding: 10px 18px; }
+  button:disabled { opacity: .5; cursor: default; }
+  ul.left { padding-left: 18px; }
+  ul.left li { margin: 4px 0; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main id="app"><p class="muted">Loading the plan…</p></main>
+<div class="footer" id="footer" hidden>
+  <div class="inner">
+    <div class="count" id="count"></div>
+    <button class="approve" id="approve">Approve</button>
+  </div>
+</div>
+<script src="/config.js"></script>
+<script>
+(() => {
+  const { supabaseUrl, publishableKey } = window.OUTREACH;
+  const token = new URLSearchParams(location.search).get("token") || "";
+  const app = document.getElementById("app");
+  const footer = document.getElementById("footer");
+  const removed = new Set();
+  let plan = null;
+
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+    }
+    for (const k of kids) if (k != null) n.append(k);
+    return n;
+  };
+
+  async function rpc(fn, body) {
+    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/${fn}`, {
+      method: "POST",
+      headers: { apikey: publishableKey, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    return res.json();
+  }
+
+  function banner(kind, text) { return el("div", { class: `banner ${kind}`, text }); }
+
+  function render() {
+    app.replaceChildren();
+    if (!plan) { app.append(banner("bad", "This approval link is not valid. Open the link from the latest plan email.")); return; }
+    const s = plan.summary || {};
+    const waiting = plan.status === "awaiting_approval";
+    app.append(el("h1", { text: `Send plan for ${plan.plan_label}` }));
+    app.append(el("div", { class: "muted", text:
+      `${s.items ?? plan.items.length} emails: ${s.follow_ups ?? 0} follow-ups, ${s.new_leads ?? 0} new leads.` +
+      (plan.first_send_ist ? ` First send ${plan.first_send_ist} IST.` : "") }));
+
+    if (plan.status === "approved") app.append(banner("ok", `Approved ${plan.approved_ist} IST. Emails go out at the times below.`));
+    else if (plan.status === "expired") app.append(banner("bad", "This plan expired without approval. Its leads come back in the next plan."));
+    else if (waiting) app.append(banner("warn",
+      "Nothing is sent until you approve. Tap Remove on anything you don't want. A removed new lead is dropped for good; " +
+      "a removed follow-up is skipped today and comes back in the next plan."));
+
+    const byAccount = new Map();
+    for (const it of plan.items) {
+      if (!byAccount.has(it.account)) byAccount.set(it.account, []);
+      byAccount.get(it.account).push(it);
+    }
+    for (const [account, items] of byAccount) {
+      app.append(el("h2", { text: `${items[0].account_name || account} · ${items.length} email${items.length === 1 ? "" : "s"}` }),
+                 el("div", { class: "muted", text: account }));
+      for (const it of items) app.append(card(it, waiting));
+    }
+    if (!plan.items.length) app.append(el("p", { class: "muted", text: "No emails in this plan." }));
+
+    if (plan.skipped && plan.skipped.length) {
+      const list = el("ul", { class: "left" });
+      for (const sk of plan.skipped) list.append(el("li", { text:
+        `${sk.email} (Email ${sk.step}): ${sk.kind === "wait" ? "waits, " : ""}${sk.reason}` }));
+      app.append(el("h2", { text: `Left out · ${plan.skipped.length}` }),
+                 el("details", {}, el("summary", { text: "Show who and why" }), list));
+    }
+    updateFooter(waiting);
+  }
+
+  function card(it, editable) {
+    const isRemoved = removed.has(it.id) || it.status === "removed";
+    const statusText = { sent: "Sent", skipped: `Skipped: ${it.skip_reason || ""}`, removed: "Removed", failed: "Failed", sending: "Sending" }[it.status];
+    const c = el("div", { class: `card${isRemoved ? " removed" : ""}` });
+    const left = el("div", {},
+      el("div", { class: "when", text: `${it.ist_time} IST · ${it.local_time} ${it.time_zone.split("/").pop().replace(/_/g, " ")}` }),
+      el("div", { class: "who", text: `${it.lead_name || it.lead_email} · ${it.company}` }),
+      el("div", { class: "subject" }, el("span", { class: "tag", text: it.step === 1 ? "New · Email 1" : `Email ${it.step}` }), it.subject),
+      statusText && !editable ? el("div", { class: "hint", text: statusText }) : null);
+    const row = el("div", { class: "row" }, left);
+    if (editable) {
+      const b = el("button", { class: "remove", text: isRemoved ? "Undo" : "Remove", "aria-pressed": String(isRemoved) });
+      b.addEventListener("click", () => { removed.has(it.id) ? removed.delete(it.id) : removed.add(it.id); render(); });
+      row.append(b);
+    }
+    c.append(row);
+    if (editable && isRemoved) c.append(el("div", { class: "hint", text: it.step === 1 ? "This lead will be dropped for good." : "Skipped today, back in the next plan." }));
+    c.append(el("details", {}, el("summary", { text: `Show the email to ${it.lead_email}` }), el("pre", { class: "body", text: it.body })));
+    return c;
+  }
+
+  function updateFooter(waiting) {
+    footer.hidden = !waiting;
+    if (!waiting) return;
+    const n = plan.items.length - removed.size;
+    document.getElementById("count").textContent = removed.size ? `${removed.size} removed` : "Nothing removed";
+    const btn = document.getElementById("approve");
+    btn.textContent = `Approve ${n} email${n === 1 ? "" : "s"}`;
+    btn.disabled = false;
+  }
+
+  document.getElementById("approve").addEventListener("click", async () => {
+    const n = plan.items.length - removed.size;
+    if (!confirm(`Approve ${n} email${n === 1 ? "" : "s"}? They go out at their planned times.`)) return;
+    const btn = document.getElementById("approve");
+    btn.disabled = true; btn.textContent = "Approving…";
+    try {
+      const r = await rpc("approve_plan", { p_token: token, p_remove: [...removed] });
+      if (!r || !r.ok) { alert((r && r.error) || "Could not approve."); }
+      removed.clear();
+      await load();
+      if (r && r.ok && r.too_late) alert(`${r.too_late} email${r.too_late === 1 ? " was" : "s were"} past the send time, so they were skipped and come back in the next plan.`);
+    } catch (e) {
+      alert("Could not reach the server. Check your connection and try again.");
+      btn.disabled = false; updateFooter(true);
+    }
+  });
+
+  async function load() {
+    if (!token) { plan = null; render(); return; }
+    try { plan = await rpc("plan_for_approval", { p_token: token }); }
+    catch (e) { app.replaceChildren(banner("bad", "Could not load the plan. Check your connection and refresh.")); return; }
+    render();
+  }
+  load();
+})();
+</script>
+</body>
+</html>

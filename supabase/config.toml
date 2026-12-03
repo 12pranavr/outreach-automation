@@ -1,0 +1,31 @@
+project_id = "your-project-ref"
+
+[functions.gmail-oauth]
+verify_jwt = false
+
+[functions.send-test]
+verify_jwt = false
+
+[functions.check-inbox]
+verify_jwt = false
+
+[functions.build-plan]
+verify_jwt = false
+
+[functions.ai-sync]
+verify_jwt = false
+
+[functions.ai-reply]
+verify_jwt = false
+
+[functions.notify]
+verify_jwt = false
+
+[functions.send-due]
+verify_jwt = false
+
+[functions.history-import]
+verify_jwt = false
+
+[functions.muse-api]
+verify_jwt = false
