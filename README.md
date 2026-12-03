@@ -59,14 +59,14 @@ It is a cold email engine with one human approval per day.
 The team only replies to leads from their own Gmail. They never label, tag or update anything: every stage is
 worked out from the email threads.
 
-The first owner sells AI-made launch films to car brands, importers and dealers. The prompts and sample emails still
-talk about car models and launches. If your human sells something else, rewrite those (section 17).
+This setup targets car brands, importers and dealers, so the lead fields, prompts and sample emails talk about car
+models and launches. If your human sells something else, rewrite those (section 17).
 
 ---
 
 ## 2. The daily loop, step by step
 
-The times below are the first owner's, in India time (IST, UTC+5:30). The cron jobs run in **UTC**, so change them
+The times below are examples in IST (UTC+5:30), the time zone the code currently uses. The cron jobs run in **UTC**, so change them
 for your human's time zone (migration `20261023000030_schedules.sql`).
 
 | When (IST) | What happens | Who or what does it |
@@ -481,7 +481,7 @@ Search the whole repo for each placeholder and put in your human's values:
 | `expert@example.com` | who the AI asks before replying about prices |
 
 Also rewrite the business description in the prompts in `_shared/classify.ts` and `_shared/ai.ts` (they currently
-describe a film studio pitching car brands).
+describe a business pitching car brands).
 
 **Check:** `grep -rn "example.com\|your-project-ref\|Your Company\|yourcompany" .` lists only the places your human
 chose to keep.
